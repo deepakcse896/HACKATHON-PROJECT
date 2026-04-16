@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AIDSO — AI Disaster Supply Optimizer</title>
+<link rel="icon" href="data:,">
+
+<!-- Fonts: Syne (display) + DM Sans (body) + JetBrains Mono (data) -->
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,400&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com/3.4.1"></script>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Font Awesome -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: {
+        display: ['Syne', 'sans-serif'],
+        body:    ['DM Sans', 'sans-serif'],
+        mono:    ['JetBrains Mono', 'monospace'],
+      },
+      colors: {
+        base:    '#0D0D0D',
+        surface: '#1A1A1A',
+        panel:   '#171717',
+        card:    '#1E1E1E',
+        accent:  '#f97316',
+        danger:  '#ef4444',
+        warn:    '#eab308',
+        safe:    '#22c55e',
+        info:    '#3b82f6',
+        muted:   '#555555',
+        text:    '#F0F0F0',
+        dim:     '#888888',
+        border:  '#2A2A2A',
+      }
+    }
+  }
+}
+</script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0; padding: 0;
+    background: #0D0D0D;
+    color: #F0F0F0;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ── Scrollbar ─────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(249,115,22,0.4); }
+
+  /* ── CSS Variables ──────────────────────────────────────────── */
+  :root {
+    --accent: #f97316;
+    --accent-dim: rgba(249,115,22,0.15);
+    --accent-glow: rgba(249,115,22,0.3);
+    --glass-bg: rgba(255,255,255,0.03);
+    --glass-border: rgba(255,255,255,0.07);
+  }
+
+  /* ── Noise texture overlay ──────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.025'/%3E%3C/svg%3E");
+    opacity: 0.35;
+  }
+
+  /* ── Animations ─────────────────────────────────────────────── */
+  @keyframes fadeSlideUp {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .slide-in { animation: fadeSlideUp 0.35s cubic-bezier(.22,.68,0,1.2) both; }
+
+  @keyframes glowPulse {
+    0%,100% { text-shadow: 0 0 8px rgba(249,115,22,0.5); }
+    50%      { text-shadow: 0 0 22px rgba(249,115,22,1), 0 0 44px rgba(249,115,22,0.35); }
+  }
+  .glow-accent { animation: glowPulse 3s ease-in-out infinite; }
+
+  @keyframes spinRing {
+    to { transform: rotate(360deg); }
+  }
+  .spinner {
+    display: inline-block;
+    width: 15px; height: 15px;
+    border-radius: 50%;
+    border: 2px solid rgba(13,13,13,0.3);
+    border-top-color: #0D0D0D;
+    animation: spinRing 0.65s linear infinite;
+    vertical-align: middle;
+  }
+
+  @keyframes shimmerSlide {
+    0%   { transform: translateX(-120%); }
+    100% { transform: translateX(120%); }
+  }
+
+  @keyframes loadingProgress {
+    0%   { width: 0%; }
+    20%  { width: 28%; }
+    55%  { width: 65%; }
+    85%  { width: 90%; }
+    100% { width: 100%; }
+  }
+  .loading-bar { animation: loadingProgress 2.8s ease forwards; }
+
+  @keyframes pulseRed {
+    0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); }
+    50%      { box-shadow: 0 0 0 5px rgba(239,68,68,0); }
+  }
+  .pulse-red { animation: pulseRed 2s ease-in-out infinite; }
+
+  @keyframes blink {
+    0%,100% { opacity: 1; }
+    50%      { opacity: 0; }
+  }
+  .blink { animation: blink 1s step-end infinite; }
+
+  /* ── Navbar gradient border ─────────────────────────────────── */
+  .navbar-glow-border::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg,
+      transparent 0%,
+      rgba(249,115,22,0.4) 30%,
+      rgba(249,115,22,0.15) 70%,
+      transparent 100%);
+  }
+
+  /* ── Glass panels ───────────────────────────────────────────── */
+  .glass-panel {
+    background: rgba(20,20,20,0.92);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.07);
+  }
+
+  /* ── Metric cards ───────────────────────────────────────────── */
+  .metric-card {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(145deg, rgba(28,28,28,0.9), rgba(18,18,18,0.9));
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 14px;
+    transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  }
+  .metric-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--mc, #f97316) 0%, transparent 80%);
+    border-radius: 14px 14px 0 0;
+  }
+  .metric-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255,255,255,0.13);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+
+  /* ── Zone card ──────────────────────────────────────────────── */
+  .zone-card {
+    background: rgba(255,255,255,0.025);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 12px;
+    padding: 10px 12px;
+    transition: background 0.25s ease, border-color 0.25s ease;
+  }
+  .zone-card:hover {
+    background: rgba(255,255,255,0.045);
+    border-color: rgba(255,255,255,0.12);
+  }
+
+  /* ── Alert card ─────────────────────────────────────────────── */
+  .alert-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-left-width: 2px;
+    border-radius: 10px;
+    padding: 10px 12px;
+    transition: background 0.2s ease;
+  }
+  .alert-card:hover { background: rgba(255,255,255,0.04); }
+
+  /* ── AI suggestion box ──────────────────────────────────────── */
+  .ai-box {
+    background: rgba(249,115,22,0.03);
+    border: 1px solid rgba(249,115,22,0.12);
+    border-radius: 12px;
+    padding: 12px 14px;
+    min-height: 76px;
+    line-height: 1.65;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    color: #999;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  }
+  .ai-box:hover {
+    border-color: rgba(249,115,22,0.22);
+    box-shadow: 0 0 20px rgba(249,115,22,0.06);
+  }
+
+  /* ── Optimize button ────────────────────────────────────────── */
+  .btn-optimize {
+    width: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    padding: 13px 24px;
+    background: linear-gradient(135deg, #f97316 0%, #ea6010 100%);
+    color: #0D0D0D;
+    font-family: 'Syne', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    border: none; border-radius: 14px; cursor: pointer;
+    position: relative; overflow: hidden;
+    box-shadow: 0 4px 16px rgba(249,115,22,0.22);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+  .btn-optimize::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.15), transparent 60%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  .btn-optimize:hover::before { opacity: 1; }
+  .btn-optimize:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 36px rgba(249,115,22,0.42), 0 0 60px rgba(249,115,22,0.14);
+  }
+  .btn-optimize:active { transform: translateY(0); }
+  .btn-optimize:disabled { opacity: 0.65; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+  /* ── Ghost button ───────────────────────────────────────────── */
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #666;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 7px; cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .btn-ghost:hover {
+    border-color: rgba(255,255,255,0.2);
+    color: #F0F0F0;
+    background: rgba(255,255,255,0.05);
+  }
+
+  /* ── Add zone button ────────────────────────────────────────── */
+  .btn-add {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: transparent;
+    border: 1px solid rgba(249,115,22,0.3);
+    color: #f97316;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: 7px; cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .btn-add:hover {
+    background: rgba(249,115,22,0.1);
+    border-color: rgba(249,115,22,0.55);
+    box-shadow: 0 0 14px rgba(249,115,22,0.14);
+  }
+
+  /* ── Remove zone button ─────────────────────────────────────── */
+  .btn-remove {
+    background: transparent; border: none;
+    color: #3A3A3A; cursor: pointer;
+    font-size: 11px; padding: 2px 4px;
+    border-radius: 4px;
+    transition: color 0.2s ease, background 0.2s ease;
+    line-height: 1;
+  }
+  .btn-remove:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
+
+  /* ── Section label ──────────────────────────────────────────── */
+  .section-label {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 10px; font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #555;
+    display: flex; align-items: center; gap: 7px;
+  }
+
+  /* ── Divider ────────────────────────────────────────────────── */
+  .panel-div { border-top: 1px solid rgba(255,255,255,0.06); }
+
+  /* ── Range slider ───────────────────────────────────────────── */
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%; height: 4px; border-radius: 2px; cursor: pointer;
+    background: linear-gradient(to right,
+      #f97316 0%, #f97316 var(--val,50%),
+      rgba(255,255,255,0.1) var(--val,50%), rgba(255,255,255,0.1) 100%);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #f97316; cursor: pointer;
+    border: 2px solid #0D0D0D;
+    box-shadow: 0 0 0 3px rgba(249,115,22,0.2);
+    transition: box-shadow 0.2s ease;
+  }
+  input[type=range]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 0 5px rgba(249,115,22,0.3);
+  }
+  input[type=range]:focus { outline: none; }
+
+  /* ── Form inputs / selects ──────────────────────────────────── */
+  select, input[type=number] {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.09);
+    color: #E0E0E0;
+    padding: 5px 8px;
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+  }
+  select:focus, input[type=number]:focus {
+    outline: none;
+    border-color: rgba(249,115,22,0.55);
+    box-shadow: 0 0 0 3px rgba(249,115,22,0.11), 0 0 16px rgba(249,115,22,0.07);
+    background: rgba(249,115,22,0.04);
+  }
+  select:hover, input[type=number]:hover {
+    border-color: rgba(255,255,255,0.18);
+  }
+
+  /* ── Zone name inline edit ──────────────────────────────────── */
+  .zone-name-input {
+    background: transparent; border: none; outline: none;
+    color: #f97316;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px; font-weight: 600;
+    width: 100%;
+    transition: color 0.2s ease;
+  }
+  .zone-name-input:hover, .zone-name-input:focus { color: #F0F0F0; }
+
+  /* ── Tab buttons ────────────────────────────────────────────── */
+  .tab-btn {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #555;
+    padding: 11px 16px;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all 0.25s ease;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .tab-btn:hover { color: #CCC; }
+  .tab-btn.active {
+    color: #f97316;
+    border-bottom-color: #f97316;
+    background: rgba(249,115,22,0.05);
+  }
+
+  /* ── Table rows ─────────────────────────────────────────────── */
+  .data-row { transition: background 0.15s ease; }
+  .data-row:hover { background: rgba(249,115,22,0.04); }
+
+  /* ── Bar fill ───────────────────────────────────────────────── */
+  .bar-fill { transition: width 0.8s cubic-bezier(.4,0,.2,1); }
+
+  /* ── Leaflet ────────────────────────────────────────────────── */
+  .leaflet-tile { filter: brightness(0.6) saturate(0.4) hue-rotate(180deg) invert(1) contrast(0.82); }
+  .leaflet-container { background: #0D0D0D !important; }
+  .leaflet-control-zoom a {
+    background: #1A1A1A !important;
+    color: #F0F0F0 !important;
+    border-color: rgba(255,255,255,0.1) !important;
+    transition: all 0.2s ease;
+  }
+  .leaflet-control-zoom a:hover {
+    background: #2A2A2A !important;
+    color: #f97316 !important;
+  }
+
+  /* ── Map legend glass ───────────────────────────────────────── */
+  .map-legend-glass {
+    background: rgba(13,13,13,0.85);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 10px 13px;
+  }
+
+  /* ── Status dots ────────────────────────────────────────────── */
+  .dot-online { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,0.65); }
+  .dot-error  { background: #ef4444; box-shadow: 0 0 6px rgba(239,68,68,0.65); }
+
+  /* ── Priority list item ─────────────────────────────────────── */
+  .priority-item { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+
+  /* ── Loading progress container ─────────────────────────────── */
+  .progress-track {
+    background: rgba(255,255,255,0.07);
+    border-radius: 4px; overflow: hidden;
+    height: 3px; position: relative;
+  }
+  .progress-track::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.25), transparent);
+    animation: shimmerSlide 1.6s ease-in-out infinite;
+  }
+
+  /* ── Responsive ─────────────────────────────────────────────── */
+  @media (max-width: 1024px) {
+    aside { width: 260px !important; }
+  }
+  @media (max-width: 768px) {
+    .main-layout { flex-direction: column !important; height: auto !important; }
+    aside { width: 100% !important; }
+    main { height: auto !important; }
+    .map-wrapper { height: 280px !important; }
+  }
+</style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<!-- NAVBAR                                                     -->
+<!-- ══════════════════════════════════════════════════════════ -->
+<header class="sticky top-0 z-50 navbar-glow-border relative"
+  style="background: rgba(13,13,13,0.88); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);">
+  <div class="flex items-center justify-between px-5 py-3.5">
+
+    <!-- Brand -->
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-3">
+        <!-- Icon -->
+        <div class="flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center"
+          style="background: linear-gradient(135deg, rgba(249,115,22,0.18), rgba(249,115,22,0.06)); border: 1px solid rgba(249,115,22,0.28);">
+          <svg width="16" height="16" viewBox="0 0 28 28" fill="none">
+            <polygon points="14,2 26,8 26,20 14,26 2,20 2,8" stroke="#f97316" stroke-width="1.5" fill="rgba(249,115,22,0.12)"/>
+            <path d="M14 8v6l4 2" stroke="#f97316" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="14" cy="14" r="2" fill="#f97316"/>
+          </svg>
+        </div>
+        <!-- Wordmark -->
+        <div class="leading-none">
+          <div class="font-display text-lg text-accent glow-accent tracking-widest">AIDSO</div>
+          <div class="font-mono text-[9px] tracking-widest" style="color:#555; margin-top:1px;">v2.4</div>
+        </div>
+      </div>
+      <!-- Divider + subtitle -->
+      <div class="hidden md:flex items-center gap-3">
+        <div class="w-px h-5" style="background:rgba(255,255,255,0.09)"></div>
+        <span class="font-body text-xs" style="color:#4A4A4A; letter-spacing:0.02em;">AI Disaster Supply Optimizer</span>
+      </div>
+    </div>
+
+    <!-- Right side -->
+    <div class="flex items-center gap-3">
+      <!-- System status pill -->
+      <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full"
+        style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);">
+        <div id="sys-status-dot" class="w-2 h-2 rounded-full dot-online transition-all duration-500"></div>
+        <span id="sys-status-text" class="font-mono text-xs" style="color:#777;">SYSTEM NOMINAL</span>
+      </div>
+      <!-- Clock -->
+      <div class="font-mono text-xs hidden md:block" style="color:#444;" id="clock"></div>
+      <!-- API badge -->
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg"
+        style="background:rgba(249,115,22,0.08); border:1px solid rgba(249,115,22,0.2);">
+        <div class="w-1.5 h-1.5 rounded-full bg-accent"></div>
+        <span class="font-mono text-xs text-accent">API<span class="blink ml-1">▊</span></span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<!-- MAIN 3-COLUMN LAYOUT                                       -->
+<!-- ══════════════════════════════════════════════════════════ -->
+<div class="flex main-layout" style="height: calc(100vh - 57px);">
+
+  <!-- ─────────────────────────────────────────────────────── -->
+  <!-- LEFT SIDEBAR — CONFIGURATION                            -->
+  <!-- ─────────────────────────────────────────────────────── -->
+  <aside class="flex-shrink-0 flex flex-col overflow-y-auto"
+    style="width: 290px; background: rgba(15,15,15,0.96); border-right: 1px solid rgba(255,255,255,0.06);">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-4 py-3.5 panel-div">
+      <div class="flex items-center gap-2.5">
+        <div class="w-6 h-6 rounded-md flex items-center justify-center"
+          style="background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.2);">
+          <i class="fa-solid fa-sliders text-info text-[10px]"></i>
+        </div>
+        <span class="font-display text-sm tracking-wider text-text">Configuration</span>
+      </div>
+      <button onclick="resetToDefaults()" class="btn-ghost">
+        <i class="fa-solid fa-rotate-left text-[9px]"></i> Reset
+      </button>
+    </div>
+
+    <!-- Resources -->
+    <div class="px-4 py-4 panel-div">
+      <div class="section-label mb-4">
+        <span class="inline-block w-1.5 h-1.5 rounded-full" style="background:#3b82f6; flex-shrink:0;"></span>
+        Total Resources
+      </div>
+      <div class="space-y-4">
+
+        <!-- Food -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm leading-none">🍱</span>
+              <label class="font-mono text-xs" style="color:#AAA;">Food Units</label>
+            </div>
+            <span id="food-val" class="font-mono text-xs text-accent font-bold">80,000</span>
+          </div>
+          <input type="range" id="food-slider" min="10000" max="200000" step="1000" value="80000"
+            oninput="syncSlider('food',this.value)" class="w-full"/>
+        </div>
+
+        <!-- Water -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm leading-none">💧</span>
+              <label class="font-mono text-xs" style="color:#AAA;">Water Units</label>
+            </div>
+            <span id="water-val" class="font-mono text-xs text-accent font-bold">125,000</span>
+          </div>
+          <input type="range" id="water-slider" min="10000" max="300000" step="1000" value="125000"
+            oninput="syncSlider('water',this.value)" class="w-full"/>
+        </div>
+
+        <!-- Medicine -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm leading-none">💊</span>
+              <label class="font-mono text-xs" style="color:#AAA;">Medicine Units</label>
+            </div>
+            <span id="medicine-val" class="font-mono text-xs text-accent font-bold">8,000</span>
+          </div>
+          <input type="range" id="medicine-slider" min="500" max="30000" step="100" value="8000"
+            oninput="syncSlider('medicine',this.value)" class="w-full"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Zone Parameters -->
+    <div class="px-4 py-4 flex-1 panel-div">
+      <div class="flex items-center justify-between mb-3">
+        <div class="section-label">
+          <span class="inline-block w-1.5 h-1.5 rounded-full" style="background:#eab308; flex-shrink:0;"></span>
+          Zone Parameters
+        </div>
+        <button onclick="addZone()" class="btn-add">
+          <i class="fa-solid fa-plus text-[9px]"></i> Add
+        </button>
+      </div>
+      <div id="zones-editor" class="space-y-2"></div>
+    </div>
+
+    <!-- Optimize Button -->
+    <div class="p-4">
+      <button id="optimize-btn" onclick="runOptimize()" class="btn-optimize">
+        <i class="fa-solid fa-bolt"></i>
+        Run Optimizer
+      </button>
+      <div id="loading-container" class="hidden mt-3">
+        <div class="progress-track">
+          <div id="loading-bar" class="h-full rounded-full loading-bar"
+            style="background: linear-gradient(90deg, #f97316, #fb923c);"></div>
+        </div>
+        <p class="font-mono text-[10px] text-center mt-2 tracking-widest" style="color:#555;">
+          COMPUTING OPTIMAL ROUTES...
+        </p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ─────────────────────────────────────────────────────── -->
+  <!-- CENTER — MAP + METRICS + TABS                           -->
+  <!-- ─────────────────────────────────────────────────────── -->
+  <main class="flex-1 flex flex-col overflow-hidden">
+
+    <!-- Map -->
+    <div class="relative flex-shrink-0 map-wrapper" style="height: 45%;">
+      <div id="map" class="w-full h-full"></div>
+
+      <!-- Legend (top-left) -->
+      <div class="absolute top-3 left-3 z-10 map-legend-glass">
+        <div class="section-label mb-2.5" style="font-size:9px;">
+          <i class="fa-solid fa-map-location-dot text-[9px]" style="color:#555;"></i>
+          Map Legend
+        </div>
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:#ef4444;box-shadow:0 0 5px #ef4444aa;"></span>
+            <span class="font-mono text-[10px]" style="color:#999;">CRITICAL (P≥700)</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:#f97316;box-shadow:0 0 5px #f97316aa;"></span>
+            <span class="font-mono text-[10px]" style="color:#999;">HIGH (P≥300)</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:#eab308;box-shadow:0 0 4px #eab30888;"></span>
+            <span class="font-mono text-[10px]" style="color:#999;">MEDIUM (P≥100)</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:#22c55e;box-shadow:0 0 4px #22c55e88;"></span>
+            <span class="font-mono text-[10px]" style="color:#999;">LOW</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 flex-shrink-0" style="background:#3b82f6;clip-path:polygon(50% 0%,100% 100%,0% 100%);box-shadow:0 0 4px #3b82f688;"></span>
+            <span class="font-mono text-[10px]" style="color:#999;">DEPOT</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone count (top-right) -->
+      <div class="absolute top-3 right-3 z-10 map-legend-glass flex items-center gap-2">
+        <i class="fa-solid fa-location-dot text-accent text-[10px]"></i>
+        <span class="font-mono text-[10px]" style="color:#666;">ZONES:</span>
+        <span id="map-zone-count" class="font-mono text-[10px] text-accent font-bold">5</span>
+      </div>
+    </div>
+
+    <!-- Metrics Strip -->
+    <div class="flex-shrink-0 px-3 py-3 flex gap-2.5 overflow-x-auto"
+      style="background:rgba(13,13,13,0.97); border-top:1px solid rgba(255,255,255,0.06); border-bottom:1px solid rgba(255,255,255,0.06);">
+
+      <div class="metric-card px-4 py-3 flex-shrink-0" style="--mc:#22c55e; min-width:105px;">
+        <div class="section-label mb-1.5" style="font-size:9px; gap:4px;">
+          <i class="fa-solid fa-chart-pie text-[8px]" style="color:#555;"></i>COVERAGE
+        </div>
+        <div id="metric-coverage" class="font-display text-xl text-safe">—</div>
+      </div>
+
+      <div class="metric-card px-4 py-3 flex-shrink-0" style="--mc:#f97316; min-width:105px;">
+        <div class="section-label mb-1.5" style="font-size:9px; gap:4px;">
+          <i class="fa-solid fa-map-pin text-[8px]" style="color:#555;"></i>ZONES
+        </div>
+        <div id="metric-zones" class="font-display text-xl text-accent">—</div>
+      </div>
+
+      <div class="metric-card px-4 py-3 flex-shrink-0" style="--mc:#ef4444; min-width:105px;">
+        <div class="section-label mb-1.5" style="font-size:9px; gap:4px;">
+          <i class="fa-solid fa-triangle-exclamation text-[8px]" style="color:#555;"></i>ALERTS
+        </div>
+        <div id="metric-alerts" class="font-display text-xl text-danger">—</div>
+      </div>
+
+      <div class="metric-card px-4 py-3 flex-shrink-0" style="--mc:#3b82f6; min-width:120px;">
+        <div class="section-label mb-1.5" style="font-size:9px; gap:4px;">
+          <i class="fa-solid fa-star text-[8px]" style="color:#555;"></i>TOP PRIORITY
+        </div>
+        <div id="metric-top" class="font-display text-xl text-info">—</div>
+      </div>
+
+      <div class="metric-card px-4 py-3 flex-shrink-0" style="--mc:#8b5cf6; min-width:105px;">
+        <div class="section-label mb-1.5" style="font-size:9px; gap:4px;">
+          <i class="fa-solid fa-clock text-[8px]" style="color:#555;"></i>LAST RUN
+        </div>
+        <div id="metric-time" class="font-display text-xl" style="color:#8b5cf6">—</div>
+      </div>
+    </div>
+
+    <!-- Tab Panel -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+
+      <!-- Tab bar -->
+      <div class="flex flex-shrink-0 overflow-x-auto"
+        style="background:rgba(13,13,13,0.98); border-bottom:1px solid rgba(255,255,255,0.06);">
+        <button class="tab-btn active" data-tab="allocation" onclick="switchTab('allocation',this)">
+          <i class="fa-solid fa-boxes-stacked text-[9px]"></i>Allocation
+        </button>
+        <button class="tab-btn" data-tab="demand" onclick="switchTab('demand',this)">
+          <i class="fa-solid fa-chart-bar text-[9px]"></i>Demand vs Supply
+        </button>
+        <button class="tab-btn" data-tab="routes" onclick="switchTab('routes',this)">
+          <i class="fa-solid fa-route text-[9px]"></i>Routes
+        </button>
+        <button class="tab-btn" data-tab="priority" onclick="switchTab('priority',this)">
+          <i class="fa-solid fa-ranking-star text-[9px]"></i>Priority
+        </button>
+      </div>
+
+      <!-- Tab content -->
+      <div class="flex-1 overflow-y-auto p-4" id="tab-content"
+        style="background:rgba(11,11,11,0.99);">
+        <div class="flex flex-col items-center justify-center h-full" style="color:#333;">
+          <div class="text-5xl mb-4" style="opacity:0.2; filter:grayscale(1);">⬡</div>
+          <p class="font-mono text-xs tracking-widest">Run optimizer to see results</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ─────────────────────────────────────────────────────── -->
+  <!-- RIGHT SIDEBAR — AI + ALERTS + PRIORITY                  -->
+  <!-- ─────────────────────────────────────────────────────── -->
+  <aside class="flex-shrink-0 flex flex-col overflow-hidden"
+    style="width: 290px; background: rgba(15,15,15,0.96); border-left: 1px solid rgba(255,255,255,0.06);">
+
+    <!-- AI Analysis -->
+    <div class="px-4 py-4 panel-div">
+      <div class="flex items-center gap-2.5 mb-3">
+        <div class="w-6 h-6 rounded-md flex items-center justify-center"
+          style="background:rgba(249,115,22,0.12); border:1px solid rgba(249,115,22,0.22);">
+          <i class="fa-solid fa-microchip text-accent text-[10px]"></i>
+        </div>
+        <span class="section-label">AI Analysis</span>
+      </div>
+      <div id="ai-suggestion" class="ai-box">
+        <span class="italic" style="color:#444;">Awaiting optimization run…</span>
+      </div>
+    </div>
+
+    <!-- Alerts -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <div class="px-4 py-3.5 flex items-center justify-between flex-shrink-0 panel-div">
+        <div class="flex items-center gap-2.5">
+          <div class="w-6 h-6 rounded-md flex items-center justify-center"
+            style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.22);">
+            <i class="fa-solid fa-triangle-exclamation text-danger text-[10px]"></i>
+          </div>
+          <span class="section-label">
+            <span class="inline-block w-1.5 h-1.5 rounded-full bg-danger pulse-red flex-shrink-0"></span>
+            Alerts & Warnings
+          </span>
+        </div>
+        <span id="alert-count-badge"
+          class="font-mono text-[10px] text-white px-2 py-0.5 rounded-full min-w-[22px] text-center"
+          style="background:rgba(239,68,68,0.75);">0</span>
+      </div>
+      <div id="alerts-container" class="flex-1 overflow-y-auto px-4 py-3 space-y-2">
+        <div class="flex flex-col items-center justify-center py-10" style="color:#333;">
+          <i class="fa-solid fa-circle-check text-safe text-2xl mb-2"></i>
+          <p class="font-mono text-xs tracking-wider">No active alerts</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Priority Ranking -->
+    <div class="px-4 py-4 panel-div">
+      <div class="flex items-center gap-2.5 mb-3">
+        <div class="w-6 h-6 rounded-md flex items-center justify-center"
+          style="background:rgba(234,179,8,0.12); border:1px solid rgba(234,179,8,0.22);">
+          <i class="fa-solid fa-list-ol text-warn text-[10px]"></i>
+        </div>
+        <span class="section-label">Priority Ranking</span>
+      </div>
+      <div id="priority-list" class="space-y-2 font-mono text-xs">
+        <div style="color:#333; font-style:italic; font-size:11px;">—</div>
+      </div>
+    </div>
+  </aside>
+
+</div><!-- /main layout -->
+
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<!-- SCRIPTS                                                    -->
+<!-- ══════════════════════════════════════════════════════════ -->
+<script>
+// ══ STATE ════════════════════════════════════════════════════
+const API = 'http://localhost:8080';
+let map, currentResult = null;
+let mapMarkers = [], mapRouteLines = [];
+let currentTab = 'allocation';
+
+// ✅ FIXED: Tamil Nadu coordinates (backend validates TN only)
+const DEFAULT_ZONES = [
+  { id:'Z1', name:'Chennai Coast',     population:12000, severity:0.90, urgency:3, delay:3.0, accessibility:0.4,  lat:13.0827, lon:80.2707 },
+  { id:'Z2', name:'Coimbatore Hills',  population:4200,  severity:0.60, urgency:2, delay:1.0, accessibility:0.8,  lat:11.0168, lon:76.9558 },
+  { id:'Z3', name:'Madurai District',  population:8500,  severity:0.85, urgency:3, delay:2.0, accessibility:0.6,  lat:9.9252,  lon:78.1198 },
+  { id:'Z4', name:'Salem Township',    population:3100,  severity:0.30, urgency:1, delay:0.5, accessibility:1.0,  lat:11.6643, lon:78.1460 },
+  { id:'Z5', name:'Tirunelveli South', population:6800,  severity:0.70, urgency:2, delay:1.5, accessibility:0.7,  lat:8.7139,  lon:77.7567 },
+];
+
+const DEFAULT_ROADS = [
+  { from_zone:'D1', to_zone:'Z1', distance:15.2, risk:2, status:'open' },
+  { from_zone:'D1', to_zone:'Z2', distance:22.5, risk:1, status:'open' },
+  { from_zone:'D1', to_zone:'Z3', distance:18.7, risk:3, status:'open' },
+  { from_zone:'D1', to_zone:'Z4', distance:30.1, risk:1, status:'open' },
+  { from_zone:'D1', to_zone:'Z5', distance:35.4, risk:2, status:'open' },
+  { from_zone:'D2', to_zone:'Z1', distance:20.3, risk:3, status:'open' },
+  { from_zone:'D2', to_zone:'Z3', distance:12.1, risk:4, status:'open' },
+  { from_zone:'D2', to_zone:'Z5', distance:25.6, risk:2, status:'open' },
+  { from_zone:'Z1', to_zone:'Z2', distance:10.4, risk:2, status:'open' },
+  { from_zone:'Z1', to_zone:'Z3', distance:8.9,  risk:5, status:'blocked' },
+  { from_zone:'Z2', to_zone:'Z4', distance:18.2, risk:1, status:'open' },
+  { from_zone:'Z3', to_zone:'Z5', distance:22.0, risk:3, status:'damaged' },
+  { from_zone:'Z4', to_zone:'Z5', distance:28.7, risk:2, status:'open' },
+  { from_zone:'Z2', to_zone:'Z5', distance:20.1, risk:2, status:'open' },
+];
+
+// ✅ FIXED: Tamil Nadu depot coordinates
+const DEFAULT_DEPOTS = [
+  { id:'D1', name:'Chennai Central Depot', lat:13.0600, lon:80.2500, food:50000, water:80000, medicine:5000 },
+  { id:'D2', name:'Trichy Supply Base',    lat:10.7905, lon:78.7047, food:30000, water:45000, medicine:3000 },
+];
+
+let zones = JSON.parse(JSON.stringify(DEFAULT_ZONES));
+
+// ══ CLOCK ════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  const istTime = now.toLocaleString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour12: false
+  }).replace(',', '');
+  const [date, time] = istTime.split(' ');
+  const [d, m, y] = date.split('/');
+  document.getElementById('clock').textContent = `${y}-${m}-${d} ${time} IST`;
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ══ SLIDER SYNC ══════════════════════════════════════════════
+function syncSlider(type, val) {
+  document.getElementById(type+'-val').textContent = parseInt(val).toLocaleString();
+  const slider = document.getElementById(type+'-slider');
+  const min = parseInt(slider.min), max = parseInt(slider.max);
+  const pct = ((val - min) / (max - min) * 100) + '%';
+  slider.style.setProperty('--val', pct);
+}
+['food','water','medicine'].forEach(t => syncSlider(t, document.getElementById(t+'-slider').value));
+
+// ══ ZONE EDITOR ══════════════════════════════════════════════
+let zoneIdCounter = 6;
+
+function renderZoneEditor() {
+  const container = document.getElementById('zones-editor');
+  container.innerHTML = '';
+  document.getElementById('map-zone-count').textContent = zones.length;
+
+  zones.forEach((z, i) => {
+    const card = document.createElement('div');
+    card.className = 'zone-card slide-in';
+    card.style.animationDelay = (i * 0.04) + 's';
+    card.innerHTML = `
+      <div class="flex items-center justify-between mb-2">
+        <input value="${z.name}" onchange="zones[${i}].name=this.value" class="zone-name-input"/>
+        <button onclick="removeZone(${i})" class="btn-remove">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <div>
+          <div class="font-mono mb-1" style="font-size:9px;color:#444;letter-spacing:0.1em;">POPULATION</div>
+          <input type="number" value="${z.population}" onchange="zones[${i}].population=+this.value" class="w-full"/>
+        </div>
+        <div>
+          <div class="font-mono mb-1" style="font-size:9px;color:#444;letter-spacing:0.1em;">SEVERITY</div>
+          <input type="number" value="${z.severity}" step="0.05" min="0" max="1"
+            onchange="zones[${i}].severity=+this.value" class="w-full"/>
+        </div>
+        <div>
+          <div class="font-mono mb-1" style="font-size:9px;color:#444;letter-spacing:0.1em;">URGENCY</div>
+          <select onchange="zones[${i}].urgency=+this.value" class="w-full">
+            <option value="1" ${z.urgency===1?'selected':''}>1 – Low</option>
+            <option value="2" ${z.urgency===2?'selected':''}>2 – Medium</option>
+            <option value="3" ${z.urgency===3?'selected':''}>3 – High</option>
+          </select>
+        </div>
+        <div>
+          <div class="font-mono mb-1" style="font-size:9px;color:#444;letter-spacing:0.1em;">DELAY (h)</div>
+          <input type="number" value="${z.delay}" step="0.5" min="0"
+            onchange="zones[${i}].delay=+this.value" class="w-full"/>
+        </div>
+        <div class="col-span-2">
+          <div class="font-mono mb-1" style="font-size:9px;color:#444;letter-spacing:0.1em;">ACCESSIBILITY (0–1)</div>
+          <input type="number" value="${z.accessibility}" step="0.1" min="0.1" max="1"
+            onchange="zones[${i}].accessibility=+this.value" class="w-full"/>
+        </div>
+      </div>`;
+    container.appendChild(card);
+  });
+}
+
+function addZone() {
+  const id = 'Z' + zoneIdCounter++;
+  zones.push({
+    id, name: 'New Zone ' + id, population: 2000, severity: 0.5, urgency: 2,
+    delay: 1, accessibility: 0.7,
+    // ✅ FIXED: Random coords within Tamil Nadu bounds
+    lat: 10.5 + (Math.random()-0.5)*4,
+    lon: 78.5 + (Math.random()-0.5)*3
+  });
+  renderZoneEditor();
+  updateMapMarkers();
+}
+
+function removeZone(i) {
+  zones.splice(i, 1);
+  renderZoneEditor();
+  updateMapMarkers();
+}
+
+function resetToDefaults() {
+  zones = JSON.parse(JSON.stringify(DEFAULT_ZONES));
+  document.getElementById('food-slider').value = 80000;   syncSlider('food', 80000);
+  document.getElementById('water-slider').value = 125000; syncSlider('water', 125000);
+  document.getElementById('medicine-slider').value = 8000; syncSlider('medicine', 8000);
+  renderZoneEditor();
+  updateMapMarkers();
+}
+
+// ══ MAP ══════════════════════════════════════════════════════
+function initMap() {
+  // ✅ FIXED: Map centered on Tamil Nadu
+  map = L.map('map', { zoomControl:true, attributionControl:false }).setView([11.12, 78.65], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom:18, attribution:'© OSM'
+  }).addTo(map);
+  L.control.attribution({ prefix:false }).addTo(map);
+  updateMapMarkers();
+}
+
+function priorityColor(priority) {
+  if (priority >= 700) return '#ef4444';
+  if (priority >= 300) return '#f97316';
+  if (priority >= 100) return '#eab308';
+  return '#22c55e';
+}
+
+function makeZoneIcon(color, label) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="position:relative">
+      <div style="width:32px;height:32px;background:${color};border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+        border:2px solid rgba(255,255,255,0.4);box-shadow:0 2px 8px ${color}99"></div>
+      <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-65%);
+        font-family:'JetBrains Mono';font-size:9px;font-weight:700;color:white;white-space:nowrap">${label}</div>
+    </div>`,
+    iconSize:[32,32], iconAnchor:[16,32]
+  });
+}
+
+function makeDepotIcon() {
+  return L.divIcon({
+    className:'',
+    html:`<div style="width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;
+      border-bottom:24px solid #3b82f6;filter:drop-shadow(0 2px 4px #3b82f688)"></div>`,
+    iconSize:[24,24], iconAnchor:[12,24]
+  });
+}
+
+function updateMapMarkers(priorities) {
+  mapMarkers.forEach(m => map.removeLayer(m));
+  mapRouteLines.forEach(l => map.removeLayer(l));
+  mapMarkers = []; mapRouteLines = [];
+
+  DEFAULT_DEPOTS.forEach(d => {
+    const m = L.marker([d.lat, d.lon], { icon: makeDepotIcon() })
+      .bindPopup(`<b style="font-family:JetBrains Mono;font-size:12px">${d.name}</b><br/>
+        <span style="font-family:JetBrains Mono;font-size:11px">
+        🍱 Food: ${d.food.toLocaleString()}<br/>
+        💧 Water: ${d.water.toLocaleString()}<br/>
+        💊 Medicine: ${d.medicine.toLocaleString()}
+        </span>`)
+      .addTo(map);
+    mapMarkers.push(m);
+  });
+
+  zones.forEach(z => {
+    if (!z.lat || !z.lon) return;
+    const p = priorities ? (priorities[z.id] || 0) : 0;
+    const color = priorityColor(p);
+    const m = L.marker([z.lat, z.lon], { icon: makeZoneIcon(color, z.id) })
+      .bindPopup(`<div style="font-family:JetBrains Mono;font-size:11px;min-width:160px">
+        <b style="font-size:13px;color:${color}">${z.name}</b><br/>
+        Population: ${z.population.toLocaleString()}<br/>
+        Severity: ${z.severity} | Urgency: ${z.urgency}<br/>
+        Delay: ${z.delay}h | Access: ${z.accessibility}<br/>
+        ${p ? `<b>Priority: ${p.toFixed(1)}</b>` : ''}
+      </div>`)
+      .addTo(map);
+    mapMarkers.push(m);
+  });
+
+  DEFAULT_ROADS.forEach(r => {
+    const from = getCoords(r.from_zone);
+    const to   = getCoords(r.to_zone);
+    if (!from || !to) return;
+    const color = r.status === 'blocked' ? '#ef4444' : r.status === 'damaged' ? '#eab308' : '#374151';
+    const dash  = r.status !== 'open' ? '6,6' : null;
+    const line  = L.polyline([from, to], { color, weight:1.5, dashArray:dash, opacity:0.6 }).addTo(map);
+    mapRouteLines.push(line);
+  });
+}
+
+function getCoords(id) {
+  const z = zones.find(z => z.id === id);
+  if (z && z.lat) return [z.lat, z.lon];
+  const d = DEFAULT_DEPOTS.find(d => d.id === id);
+  if (d) return [d.lat, d.lon];
+  return null;
+}
+
+function drawRoutes(routes) {
+  Object.entries(routes).forEach(([zoneId, route]) => {
+    if (route.unreachable || !route.path || route.path.length < 2) return;
+    const coords = route.path.map(id => getCoords(id)).filter(Boolean);
+    if (coords.length < 2) return;
+    const line = L.polyline(coords, { color:'#f97316', weight:2.5, opacity:0.85 }).addTo(map);
+    mapRouteLines.push(line);
+  });
+}
+
+// ══ OPTIMIZE ═════════════════════════════════════════════════
+async function runOptimize() {
+  const btn              = document.getElementById('optimize-btn');
+  const loadingContainer = document.getElementById('loading-container');
+  const loadingBar       = document.getElementById('loading-bar');
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Computing…';
+  loadingContainer.classList.remove('hidden');
+  loadingBar.style.width = '0%';
+
+  const payload = {
+    zones,
+    resources: {
+      food:     parseInt(document.getElementById('food-slider').value),
+      water:    parseInt(document.getElementById('water-slider').value),
+      medicine: parseInt(document.getElementById('medicine-slider').value),
+    },
+    roads:  DEFAULT_ROADS,
+    depots: DEFAULT_DEPOTS,
+  };
+
+  try {
+    const res = await fetch(API + '/optimize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('API error: ' + res.status);
+    const data = await res.json();
+    currentResult = data;
+
+    renderResults(data);
+    updateMapMarkers(data.priorities);
+    drawRoutes(data.routes);
+
+    document.getElementById('sys-status-dot').className = 'w-2 h-2 rounded-full dot-online transition-all duration-500';
+    document.getElementById('sys-status-text').textContent = 'OPTIMIZATION COMPLETE';
+
+  } catch (err) {
+    document.getElementById('sys-status-dot').className = 'w-2 h-2 rounded-full dot-error transition-all duration-500';
+    document.getElementById('sys-status-text').textContent = 'CONNECTION ERROR';
+    document.getElementById('ai-suggestion').innerHTML =
+      `<span class="text-danger font-mono text-xs">⚠ Backend offline. Ensure FastAPI is running on :8080<br/>${err.message}</span>`;
+    showAlerts([{
+      type:'unreachable', severity:'critical', zone:'System',
+      message:'Cannot connect to backend API at localhost:8080'
+    }]);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-bolt"></i> Run Optimizer';
+    loadingContainer.classList.add('hidden');
+  }
+}
+
+function renderResults(data) {
+  document.getElementById('metric-coverage').textContent = (data.coverage || 0) + '%';
+  document.getElementById('metric-coverage').className = 'font-display text-xl ' +
+    (data.coverage >= 80 ? 'text-safe' : data.coverage >= 50 ? 'text-warn' : 'text-danger');
+
+  document.getElementById('metric-zones').textContent = zones.length;
+
+  document.getElementById('metric-alerts').textContent = (data.alerts || []).length;
+  document.getElementById('metric-alerts').className = 'font-display text-xl ' +
+    ((data.alerts||[]).length === 0 ? 'text-safe' : 'text-danger');
+
+  const topZone = zones.find(z => z.id === data.priority_order[0]);
+  document.getElementById('metric-top').textContent = topZone ? topZone.id : '—';
+  document.getElementById('metric-time').textContent = new Date().toTimeString().substring(0,8);
+
+  document.getElementById('ai-suggestion').innerHTML =
+    `<span style="color:#D0D0D0;">${data.ai_suggestion || 'No AI analysis returned.'}</span>`;
+
+  showAlerts(data.alerts || []);
+  renderPriorityList(data.priority_order, data.priorities);
+  renderTabContent(data);
+}
+
+function showAlerts(alerts) {
+  const container = document.getElementById('alerts-container');
+  document.getElementById('alert-count-badge').textContent = alerts.length;
+
+  if (!alerts.length) {
+    container.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-10" style="color:#333;">
+        <i class="fa-solid fa-circle-check text-safe text-2xl mb-2"></i>
+        <p class="font-mono text-xs tracking-wider">No active alerts</p>
+      </div>`;
+    return;
+  }
+
+  const typeIcon  = { shortage:'⚡', unreachable:'🚫', delay:'⏱', low_stock:'📦', shortage_critical:'🔴' };
+  const svrColor  = { critical:'#ef4444', warning:'#eab308', info:'#3b82f6' };
+  const svrText   = { critical:'text-danger', warning:'text-warn', info:'text-info' };
+
+  container.innerHTML = alerts.map((a, i) => `
+    <div class="alert-card slide-in" style="border-left-color:${svrColor[a.severity]||'#555'};animation-delay:${i*0.05}s;">
+      <div class="flex items-start gap-2">
+        <span class="flex-shrink-0 text-sm leading-none mt-0.5">${typeIcon[a.type]||'⚠'}</span>
+        <div>
+          <div class="font-mono text-[11px] font-bold mb-0.5 ${svrText[a.severity]||'text-dim'}">
+            ${a.zone} — ${a.type.toUpperCase()}
+          </div>
+          <div class="font-body text-xs" style="color:#888; line-height:1.5;">${a.message}</div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function renderPriorityList(order, priorities) {
+  const container = document.getElementById('priority-list');
+  const maxP = Math.max(...Object.values(priorities || {1:1}));
+  container.innerHTML = (order || []).map((zid, i) => {
+    const z   = zones.find(z => z.id === zid);
+    const p   = priorities[zid] || 0;
+    const pct = Math.round(p / maxP * 100);
+    const color = priorityColor(p);
+    return `
+      <div class="priority-item slide-in" style="animation-delay:${i*0.06}s;">
+        <span class="font-mono text-[10px] w-6 text-right flex-shrink-0" style="color:#444;">#${i+1}</span>
+        <div class="flex-1">
+          <div class="flex justify-between mb-1">
+            <span class="font-bold text-[11px]" style="color:${color};">${z ? z.name.split(' ')[0] : zid}</span>
+            <span class="font-mono text-[10px]" style="color:#555;">${p.toFixed(0)}</span>
+          </div>
+          <div class="w-full h-1 rounded overflow-hidden" style="background:rgba(255,255,255,0.06);">
+            <div class="h-full rounded bar-fill" style="width:${pct}%;background:${color};opacity:0.75;"></div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ══ TABS ═════════════════════════════════════════════════════
+function switchTab(tab, btn) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (currentResult) renderTabContent(currentResult);
+}
+
+function renderTabContent(data) {
+  const container = document.getElementById('tab-content');
+  if (currentTab === 'allocation') container.innerHTML = buildAllocationTable(data);
+  if (currentTab === 'demand')     container.innerHTML = buildDemandTable(data);
+  if (currentTab === 'routes')     container.innerHTML = buildRoutesTable(data);
+  if (currentTab === 'priority')   container.innerHTML = buildPriorityTable(data);
+}
+
+function th(label) {
+  return `<th class="text-left py-2.5 px-3 font-normal font-mono text-[10px] tracking-widest"
+    style="color:#444;border-bottom:1px solid rgba(255,255,255,0.06);">${label}</th>`;
+}
+function td(content, cls='') {
+  return `<td class="py-2 px-3 font-mono text-xs ${cls}">${content}</td>`;
+}
+
+function buildAllocationTable(data) {
+  const rows = zones.map(z => {
+    const fa = data.allocation?.food?.[z.id] ?? 0;
+    const wa = data.allocation?.water?.[z.id] ?? 0;
+    const ma = data.allocation?.medicine?.[z.id] ?? 0;
+    return `<tr class="data-row" style="border-bottom:1px solid rgba(255,255,255,0.04);">
+      ${td(z.id,'text-accent font-bold')}
+      ${td(z.name,'text-text')}
+      ${td(fa.toLocaleString(),'text-safe')}
+      ${td(wa.toLocaleString(),'text-info')}
+      ${td(ma.toLocaleString(),'text-warn')}
+    </tr>`;
+  }).join('');
+  return `<table class="w-full"><thead><tr>${th('ID')}${th('ZONE')}${th('FOOD')}${th('WATER')}${th('MEDICINE')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function buildDemandTable(data) {
+  const rows = zones.map(z => {
+    const d  = data.demands?.[z.id] || {};
+    const fa = data.allocation?.food?.[z.id] ?? 0;
+    const wa = data.allocation?.water?.[z.id] ?? 0;
+    const cf = d.food  ? Math.min(100, Math.round(fa/d.food*100))  : 100;
+    const cw = d.water ? Math.min(100, Math.round(wa/d.water*100)) : 100;
+    const bar = (pct, color) => `
+      <div class="flex items-center gap-1.5">
+        <div class="flex-1 h-1.5 rounded overflow-hidden" style="min-width:48px;background:rgba(255,255,255,0.07);">
+          <div class="h-full rounded" style="width:${pct}%;background:${color};"></div>
+        </div>
+        <span style="color:#888;font-size:10px;">${pct}%</span>
+      </div>`;
+    return `<tr class="data-row" style="border-bottom:1px solid rgba(255,255,255,0.04);">
+      ${td(z.name,'text-text')}
+      ${td(d.food?.toLocaleString() ?? '—','text-dim')}
+      ${td(d.water?.toLocaleString() ?? '—','text-dim')}
+      ${td(bar(cf, cf>=100?'#22c55e':cf>=60?'#eab308':'#ef4444'))}
+      ${td(bar(cw, cw>=100?'#22c55e':cw>=60?'#eab308':'#ef4444'))}
+    </tr>`;
+  }).join('');
+  return `<table class="w-full"><thead><tr>${th('ZONE')}${th('FOOD DEMAND')}${th('WATER DEMAND')}${th('FOOD COV.')}${th('WATER COV.')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function buildRoutesTable(data) {
+  const rows = zones.map(z => {
+    const r = data.routes?.[z.id] || {};
+    const statusHtml = r.unreachable
+      ? `<span class="font-mono text-[10px] font-bold text-danger">● UNREACHABLE</span>`
+      : `<span class="font-mono text-[10px] text-safe">✓ ROUTED</span>`;
+    const path = r.path ? r.path.join(' → ') : '—';
+    const cost = r.cost != null ? r.cost.toFixed(1) : '—';
+    return `<tr class="data-row" style="border-bottom:1px solid rgba(255,255,255,0.04);">
+      ${td(z.name,'text-text')}
+      ${td(r.depot || '—','text-info')}
+      ${td(path,'text-dim text-[10px]')}
+      ${td(cost,'text-warn')}
+      ${td(statusHtml)}
+    </tr>`;
+  }).join('');
+  return `<table class="w-full"><thead><tr>${th('ZONE')}${th('DEPOT')}${th('PATH')}${th('COST')}${th('STATUS')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function buildPriorityTable(data) {
+  const order      = data.priority_order || [];
+  const priorities = data.priorities || {};
+  const maxP = Math.max(...Object.values(priorities).concat([1]));
+
+  const rows = order.map((zid, i) => {
+    const z   = zones.find(z => z.id === zid);
+    const p   = priorities[zid] || 0;
+    const pct = Math.round(p / maxP * 100);
+    const color = priorityColor(p);
+    return `<tr class="data-row" style="border-bottom:1px solid rgba(255,255,255,0.04);">
+      ${td(`#${i+1}`,'text-dim')}
+      ${td(zid,'font-bold text-accent')}
+      ${td(z?.name || '—','text-text')}
+      ${td(p.toFixed(1),'font-bold')}
+      ${td(`<div class="flex items-center gap-2">
+        <div class="flex-1 h-1.5 rounded overflow-hidden" style="min-width:60px;background:rgba(255,255,255,0.07);">
+          <div class="h-full rounded bar-fill" style="width:${pct}%;background:${color};opacity:0.8;"></div>
+        </div>
+        <span style="color:#555;font-size:10px;">${pct}%</span>
+      </div>`)}
+    </tr>`;
+  }).join('');
+  return `<table class="w-full"><thead><tr>${th('RANK')}${th('ID')}${th('ZONE')}${th('PRIORITY SCORE')}${th('RELATIVE')}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ══ INIT ═════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  initMap();
+  renderZoneEditor();
+});
+</script>
+</body>
+</html
